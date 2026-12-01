@@ -1,0 +1,362 @@
+<!doctype html>
+<html>
+  <head>
+    <title>Chat App</title>
+    <style>
+      body {
+        font-family: Arial;
+        margin: 0;
+        background: #f0f2f5;
+      }
+
+      /* LOGIN Screen */
+      #login-container {
+        height: 100vh;
+        display: flex;
+        justify-content: center;
+        align-items: center;
+      }
+
+      #login-box {
+        background: white;
+        padding: 30px;
+        border-radius: 10px;
+        box-shadow: 0px 0px 10px rgba(0, 0, 0, 0.1);
+        text-align: center;
+      }
+
+      #login-box input {
+        width: 200px;
+        padding: 8px;
+        margin: 5px 0;
+      }
+
+      #login-box button {
+        padding: 8px 20px;
+        cursor: pointer;
+      }
+
+      /* Chat Layout */
+      #chat-container {
+        display: none;
+        height: 100vh;
+        display: flex;
+      }
+
+      #sidebar {
+        width: 200px;
+        background: #ffffff;
+        border-right: 1px solid #ccc;
+        padding: 10px;
+      }
+
+      #chat-area {
+        flex: 1;
+        display: flex;
+        flex-direction: column;
+      }
+
+      #chat {
+        flex: 1;
+        padding: 10px;
+        overflow-y: auto;
+        display: flex;
+        flex-direction: column;
+      }
+
+      .message {
+        max-width: 60%;
+        margin: 5px;
+        padding: 10px;
+        border-radius: 10px;
+      }
+
+      .me {
+        align-self: flex-end;
+        background: #dcf8c6;
+      }
+
+      .other {
+        align-self: flex-start;
+        background: #ffffff;
+      }
+
+      .private {
+        border: 2px solid red;
+      }
+
+      #typing-indicator {
+        font-size: 12px;
+        color: gray;
+        padding-left: 10px;
+        height: 20px;
+      }
+
+      #input-area {
+        display: flex;
+        padding: 10px;
+        border-top: 1px solid #ccc;
+        background: white;
+      }
+
+      input {
+        margin-right: 5px;
+        padding: 8px;
+      }
+
+      button {
+        cursor: pointer;
+      }
+    </style>
+  </head>
+  <body>
+    <!--LOGIN-->
+    <div id="login-container">
+      <div id="login-box">
+        <h2>Login</h2>
+        <input id="username" placeholder="Username" />
+        <br />
+        <input id="password" placeholder="Password" type="password" />
+        <br />
+        <br />
+        <button onclick="login()">Login</button>
+      </div>
+    </div>
+
+    <!--Chat-->
+    <div id="chat-container">
+      <div id="sidebar">
+        <h3>Online</h3>
+        <ul id="users"></ul>
+      </div>
+
+      <div id="chat-area">
+        <div id="chat"></div>
+        <div id="typing-indicator"></div>
+
+        <div id="input-area">
+          <input id="to" placeholder="To (optional)" />
+          <input id="message" placeholder="Message" oninput="typing()" />
+          <button onclick="sendMessage()">Send</button>
+        </div>
+      </div>
+    </div>
+
+    <!--
+    <h2>Login</h2>
+
+    <input id="username" placeholder="Username" />
+    <br />
+    <br />
+    <input id="password" placeholder="Password" type="password" />
+    <br />
+    <br />
+    <button onclick="login()">Login</button>
+
+    <h2>Chat</h2>
+    <button onclick="connect()">Connect</button>
+    <br />
+    <br />
+
+    <input id="to" placeholder="Send to (username or 'all')" />
+    <h3>Online Users</h3>
+    <ul id="users"></ul>
+    <br />
+    <br />
+    <input id="message" placeholder="Message" oninput="typing()" />
+    <button onclick="sendMessage()">Send</button>
+
+    <ul id="chat"></ul>
+    -->
+
+    <script>
+      //LOGIN
+
+      function login() {
+        const username = document.getElementById("username").value;
+        const password = document.getElementById("password").value;
+
+        fetch("http://127.0.0.1:8000/login", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/x-www-form-urlencoded",
+          },
+          body: `username=${username}&password=${password}`,
+        })
+          .then((res) => res.json())
+          .then((data) => {
+            console.log("Response:", data);
+
+            if (data.token) {
+              localStorage.setItem("token", data.token);
+              // SWITCH UI
+              document.getElementById("login-container").style.display = "none";
+              document.getElementById("chat-container").style.display = "flex";
+
+              //Auto connect
+              connect();
+
+              alert("Login Success!!");
+            } else {
+              alert("Login Failed!!");
+            }
+          })
+          .catch((err) => console.error(err));
+      }
+
+      let ws;
+
+      function connect() {
+        alert("Connect clicked");
+        const token = localStorage.getItem("token");
+        if (!token) {
+          alert("Login First!!");
+          return;
+        }
+
+        ws = new WebSocket(`ws://127.0.0.1:8000/ws?token=${token}`);
+
+        ws.onopen = () => {
+          console.log("Connected");
+        };
+
+        ws.onmessage = (event) => {
+          //const li = document.createElement("li");
+          //li.innerText = event.data;
+          //document.getElementById("chat").appendChild(li);
+
+          const data = JSON.parse(event.data);
+
+          // History first
+          if (data.type === "history") {
+            const li = document.createElement("li");
+            if (data === "all") {
+              li.innerText = `${data.from}: ${data.message}`;
+            } else {
+              li.innerText = `(PRIVATE) ${data.from}: ${data.message}`;
+            }
+            document.getElementById("chat").appendChild(li);
+          }
+
+          // Live/Public Message
+          if (data.type === "message") {
+            const li = document.createElement("li");
+            li.innerText = `${data.from}: ${data.message}`;
+            document.getElementById("chat").appendChild(li);
+          }
+
+          // Private Message
+          if (data.type === "private") {
+            const li = document.createElement("li");
+            li.innerText = `(PRIVATE) ${data.from}: ${data.message}`;
+            document.getElementById("chat").appendChild(li);
+          }
+
+          // Online Status
+          if (data.type === "status") {
+            const li = document.createElement("li");
+            li.innerText = data.message;
+            document.getElementById("chat").appendChild(li);
+          }
+
+          // Users List
+          if (data.type === "users") {
+            const userList = document.getElementById("users");
+            userList.innerHTML = "";
+
+            data.users.forEach((user) => {
+              const li = document.createElement("li");
+              li.innerText = user;
+              userList.appendChild(li);
+            });
+          }
+
+          // Typing Notification/Indicator
+
+          //let typingMessage;
+
+          if (data.type === "typing") {
+            let existing = document.getElementById("typing");
+
+            if (data.status === "start") {
+              if (!existing) {
+                const li = document.createElement("li");
+                li.id = "typing";
+                li.innerText = `${data.user} is typing ....`;
+                document.getElementById("chat").appendChild(li);
+              }
+            }
+
+            if (data.status === "stop") {
+              const element = document.getElementById("typing");
+              if (element) {
+                element.remove();
+              }
+            }
+          }
+        };
+
+        ws.onclose = () => {
+          console.log("Disconnected");
+        };
+      }
+
+      function sendMessage() {
+        console.log("Send clicked");
+        const input = document.getElementById("message");
+        const msg = input.value;
+        const to = document.getElementById("to").value;
+        const data = {
+          message: msg,
+          to: to || "all",
+        };
+
+        if (ws && msg.trim() !== "") {
+          ws.send(JSON.stringify(data));
+          // clear inut after sending
+          input.value = "";
+
+          //if (ws && input.value) {
+          //  ws.send(input.value);
+          //  input.value = "";
+          //} else {
+          //  console.log("ws or message missing");
+          //}
+        }
+      }
+
+      //Typing
+      let typingTimer;
+
+      function typing() {
+        if (!ws) return;
+
+        const to = document.getElementById("to").value;
+
+        // Send typing event only once
+        if (!typingTimer) {
+          ws.send(
+            JSON.stringify({
+              type: "typing",
+              status: "start",
+              to: to || "all",
+            }),
+          );
+        }
+
+        clearTimeout(typingTimer);
+
+        typingTimer = setTimeout(() => {
+          ws.send(
+            JSON.stringify({
+              type: "typing",
+              status: "stop",
+              to: to || "all",
+            }),
+          );
+          typingTimer = null;
+        }, 1000);
+      }
+    </script>
+  </body>
+</html>
